@@ -1,0 +1,1 @@
+ D:\\flutter_project\\klinik_mnc1\\.dart_tool\\flutter_build\\5ea71464076ea8b00d8f744669bc62cd\\native_assets.json: 
