@@ -1,0 +1,152 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function masuk() { return request.auth != null; }
+    function profil() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function isAdmin() { return masuk() && profil().role == 'admin'; }
+    function isDokter() {
+      return masuk() && profil().role == 'dokter' && profil().get('aktif', true) == true;
+    }
+    function isStaf() { return isAdmin() || isDokter(); }
+    function dokterSaya() { return profil().dokterId; }
+    function hanya(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // Profil pengguna. Pasien mendaftar sendiri dengan role 'pasien'.
+    // Admin dibuat di Firebase Console; akun dokter dan pasien tanpa akun dibuat admin.
+    match /users/{uid} {
+      allow read: if masuk() && (request.auth.uid == uid || isStaf());
+      allow create: if isAdmin() || (masuk() && request.auth.uid == uid
+        && request.resource.data.role == 'pasien'
+        && request.resource.data.emailTerverifikasi == false);
+      // Pengguna boleh mengubah profilnya sendiri, kecuali role, status akun,
+      // dan status verifikasi email.
+      allow update: if isAdmin() || (masuk() && request.auth.uid == uid
+        && !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['role', 'aktif', 'dokterId', 'noRm', 'emailTerverifikasi'])
+        ) || (masuk() && request.auth.uid == uid && hanya(['emailTerverifikasi'])
+              && exists(/databases/$(database)/documents/otp/$(uid)));
+      allow delete: if false;
+
+      // Anggota keluarga pasien.
+      match /keluarga/{id} {
+        allow read: if masuk() && (request.auth.uid == uid || isStaf());
+        allow create, delete: if masuk() && request.auth.uid == uid;
+        allow update: if false;
+      }
+    }
+
+    // Kode OTP email (hanya pemilik akun).
+    match /otp/{uid} {
+      allow read, write: if masuk() && request.auth.uid == uid;
+    }
+
+    // Username login staf → email. Dibaca sebelum login.
+    match /usernames/{nama} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isAdmin();
+    }
+
+    // Data referensi & master: terbuka untuk tamu (Guest), hanya admin menulis.
+    match /poli/{id}   { allow read: if true; allow write: if isAdmin(); }
+    match /dokter/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /jadwal/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /libur/{id}  { allow read: if true; allow write: if isAdmin(); }
+
+    // Penghitung nomor RM (rm_{tahun}) dan kode booking (booking_{yyMM}).
+    // Hanya boleh dibuat dengan nilai 1 lalu naik tepat 1 setiap kali.
+    match /counter/{id} {
+      allow read: if masuk();
+      allow create: if masuk() && request.resource.data.nilai == 1;
+      allow update: if masuk() && request.resource.data.nilai == resource.data.nilai + 1;
+      allow delete: if false;
+    }
+
+    // Sesi praktik per jadwal per tanggal: jumlah pendaftar dan nomor yang dipanggil.
+    match /sesi/{id} {
+      allow read: if masuk();
+      allow create: if isStaf() || (masuk()
+        && request.resource.data.jumlah == 1
+        && request.resource.data.dipanggil == 0);
+      // Pasien hanya boleh menambah jumlah satu per satu; staf memperbarui nomor dipanggil.
+      allow update: if isStaf() || (masuk() && hanya(['jumlah'])
+        && request.resource.data.jumlah == resource.data.jumlah + 1);
+      allow delete: if false;
+    }
+
+    // Transaksi antrean.
+    match /antrean/{id} {
+      allow read: if masuk() && (resource.data.pasienId == request.auth.uid || isAdmin()
+        || (isDokter() && resource.data.dokterId == dokterSaya()));
+
+      // Pasien membuat antrean miliknya sendiri, status awal 'terdaftar'.
+      allow create: if masuk()
+        && request.resource.data.pasienId == request.auth.uid
+        && request.resource.data.status == 'terdaftar'
+        && request.resource.data.dikonfirmasi == false;
+
+      allow update: if
+        // Admin: maju satu langkah, membatalkan, validasi, atau lewati.
+        (isAdmin() && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['pasienId', 'kodeBooking', 'noRm'])
+          && (request.resource.data.status == resource.data.status
+            || (resource.data.status == 'terdaftar' && request.resource.data.status in ['dipanggil', 'dibatalkan'])
+            || (resource.data.status == 'dipanggil' && request.resource.data.status == 'selesai')))
+        // Dokter: memanggil dan menyelesaikan pasiennya sendiri.
+        || (isDokter() && resource.data.dokterId == dokterSaya()
+          && hanya(['status', 'updatedAt', 'pemeriksaanId', 'dilewati'])
+          && ((resource.data.status == 'terdaftar' && request.resource.data.status == 'dipanggil')
+            || (resource.data.status == 'dipanggil' && request.resource.data.status == 'selesai')))
+        // Pasien: ubah jadwal / batal (status masih terdaftar), atau tandai sudah diulas.
+        || (masuk() && resource.data.pasienId == request.auth.uid && (
+          (resource.data.status == 'terdaftar' && request.resource.data.status == 'terdaftar'
+            && hanya(['jadwalId', 'tanggal', 'jamMulai', 'jamSelesai', 'nomor',
+                      'dikonfirmasi', 'dilewati', 'updatedAt'])
+            && request.resource.data.dikonfirmasi == false)
+          || (resource.data.status == 'terdaftar' && request.resource.data.status == 'dibatalkan'
+            && hanya(['status', 'alasanBatal', 'dibatalkanOleh', 'updatedAt']))
+          || (resource.data.status == 'selesai' && hanya(['diulas']))));
+
+      allow delete: if false;
+    }
+
+    // Rekam medis: ditulis dokter, dibaca pasien pemilik dan staf.
+    match /pemeriksaan/{id} {
+      allow read: if masuk() && (resource.data.pasienId == request.auth.uid || isStaf());
+      allow create: if isDokter() && request.resource.data.dokterId == dokterSaya();
+      allow update, delete: if false;
+    }
+
+    // Ulasan: dibaca umum (rating dokter), ditulis pasien, dibalas admin.
+    match /ulasan/{antreanId} {
+      allow read: if true;
+      allow create: if masuk() && request.resource.data.pasienId == request.auth.uid
+        && request.resource.data.bintang >= 1 && request.resource.data.bintang <= 5
+        && get(/databases/$(database)/documents/antrean/$(antreanId)).data.pasienId == request.auth.uid;
+      allow update: if isAdmin() && hanya(['balasan']);
+      allow delete: if false;
+    }
+
+    // Keluhan pasien.
+    match /keluhan/{id} {
+      allow read: if masuk() && (resource.data.pasienId == request.auth.uid || isAdmin());
+      allow create: if masuk() && request.resource.data.pasienId == request.auth.uid
+        && request.resource.data.status == 'diproses';
+      allow update: if isAdmin() && hanya(['status', 'tanggapan']);
+      allow delete: if false;
+    }
+
+    // Kotak masuk notifikasi.
+    match /notifikasi/{id} {
+      allow read: if masuk() && resource.data.userId == request.auth.uid;
+      allow create: if isStaf() || (masuk() && request.resource.data.userId == request.auth.uid);
+      allow update: if masuk() && resource.data.userId == request.auth.uid && hanya(['dibaca']);
+      allow delete: if false;
+    }
+  }
+}

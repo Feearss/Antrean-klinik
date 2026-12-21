@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "597944688864",
+    "project_id": "antrean-f6905",
+    "storage_bucket": "antrean-f6905.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:597944688864:android:a3279f436b04723e6a3085",
+        "android_client_info": {
+          "package_name": "com.example.flutter_application_1"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBQJFtQ0gJqJKxLulaisC-otcKdptEG-30"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:597944688864:android:00b9c2f6b01c0eb66a3085",
+        "android_client_info": {
+          "package_name": "com.ferss.antrean"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBQJFtQ0gJqJKxLulaisC-otcKdptEG-30"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:597944688864:android:2f51c7f6fb7d688c6a3085",
+        "android_client_info": {
+          "package_name": "com.klinikmnc.klinik_mnc"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBQJFtQ0gJqJKxLulaisC-otcKdptEG-30"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
